@@ -1,6 +1,11 @@
 import express from 'express';
 import cors from 'cors';
 import fetch from 'node-fetch';
+import path from 'path';
+import { fileURLToPath } from 'url';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
 
 const app = express();
 app.use(cors());
@@ -8,7 +13,10 @@ app.use(express.json({ limit: '5mb' }));
 
 const HF_TOKEN = process.env.HF_TOKEN || '';
 
-app.get('/', (_, res) => res.json({ ok: true, hf: !!HF_TOKEN }));
+// Раздаём index.html и статику из корня проекта
+app.use(express.static(__dirname));
+
+app.get('/api/health', (_, res) => res.json({ ok: true, hf: !!HF_TOKEN }));
 
 app.post('/api/generate', async (req, res) => {
   const { prompt, genre = 'Поп' } = req.body || {};
@@ -41,4 +49,5 @@ app.post('/api/generate', async (req, res) => {
 
 app.listen(process.env.PORT || 3000, () => {
   console.log('Backend on :' + (process.env.PORT || 3000));
+});
 });
