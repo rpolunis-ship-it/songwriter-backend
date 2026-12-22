@@ -50,4 +50,3 @@ app.post('/api/generate', async (req, res) => {
 app.listen(process.env.PORT || 3000, () => {
   console.log('Backend on :' + (process.env.PORT || 3000));
 });
-});
