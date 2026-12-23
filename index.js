@@ -17,12 +17,18 @@ app.use(express.static(__dirname));
 app.get('/api/health', (_, res) => res.json({ ok: true, tunova: !!TUNOVA_KEY }));
 
 app.post('/api/generate', async (req, res) => {
-  const { prompt, genre = 'Поп' } = req.body || {};
+  const { prompt, genre = 'Поп', voice = 'Женский', timbre = 'Мягкий', instruments = [] } = req.body || {};
   if (!prompt) return res.status(400).json({ error: 'prompt required' });
   if (!TUNOVA_KEY) return res.status(500).json({ error: 'TUNOVA_API_KEY не задан' });
 
+  const voiceMap = { 'Женский': 'female vocal', 'Мужской': 'male vocal', 'Дуэт': 'duet vocals', 'Хор': 'choir vocals' };
+  const timbreMap = { 'Мягкий': 'soft timbre', 'Глубокий': 'deep timbre', 'Звонкий': 'bright timbre', 'Хриплый': 'raspy timbre' };
+  const genreMap = { 'Поп':'pop','Рок':'rock','Рэп':'rap','Лирика':'lyrical ballad','Танцевальная':'dance','Лоу-фай':'lofi','Джаз':'jazz','Блюз':'blues','Электроника':'electronic','Фолк':'folk','R&B':'rnb','Металл':'metal','Кантри':'country','Регги':'reggae','Классика':'classical' };
+
+  const fullPrompt = `${genreMap[genre] || genre} music, ${voiceMap[voice] || voice}, ${timbreMap[timbre] || timbre}${instruments.length ? ', instruments: ' + instruments.join(', ') : ''}, ${prompt}`;
+
   try {
-    const result = await generateWithTunova(prompt, genre);
+    const result = await generateWithTunova(fullPrompt);
     res.json(result);
   } catch (e) {
     console.error(e);
@@ -30,18 +36,11 @@ app.post('/api/generate', async (req, res) => {
   }
 });
 
-async function generateWithTunova(prompt, genre) {
-  // 1. Создаём задачу
+async function generateWithTunova(prompt) {
   const startRes = await fetch('https://api.tunova.ai/api/generate', {
     method: 'POST',
-    headers: {
-      'X-API-Key': TUNOVA_KEY,
-      'Content-Type': 'application/json'
-    },
-    body: JSON.stringify({
-      prompt: `${genre} music, ${prompt}`,
-      make_instrumental: false
-    })
+    headers: { 'X-API-Key': TUNOVA_KEY, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ prompt, make_instrumental: false })
   });
 
   if (!startRes.ok) {
@@ -51,12 +50,10 @@ async function generateWithTunova(prompt, genre) {
 
   const startData = await startRes.json();
   const jobId = startData.job_id;
-  if (!jobId) throw new Error('Tunova не вернул job_id: ' + JSON.stringify(startData).slice(0, 200));
+  if (!jobId) throw new Error('Tunova не вернул job_id');
 
-  // 2. Ждём завершения (до 3 минут)
   for (let i = 0; i < 90; i++) {
     await new Promise(r => setTimeout(r, 3000));
-
     const pollRes = await fetch(`https://api.tunova.ai/api/jobs/${jobId}`, {
       headers: { 'X-API-Key': TUNOVA_KEY }
     });
@@ -64,17 +61,15 @@ async function generateWithTunova(prompt, genre) {
 
     if (status.status === 'complete') {
       const audioUrl = status.clips && status.clips[0] && status.clips[0].audio_url;
-      if (!audioUrl) throw new Error('Tunova: нет audio_url в clips');
+      if (!audioUrl) throw new Error('Tunova: нет audio_url');
       const audioRes = await fetch(audioUrl);
       const buf = Buffer.from(await audioRes.arrayBuffer());
       return { audio: buf.toString('base64'), mime: 'audio/mpeg' };
     }
-
     if (status.status === 'failed' || status.status === 'error') {
-      throw new Error(`Tunova failed: ${status.error || JSON.stringify(status).slice(0, 200)}`);
+      throw new Error(`Tunova failed: ${status.error || 'unknown'}`);
     }
   }
-
   throw new Error('Tunova: превышено время ожидания');
 }
 
