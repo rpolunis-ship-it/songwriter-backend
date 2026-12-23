@@ -11,15 +11,17 @@ const app = express();
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 
+const HF_TOKEN = process.env.HF_TOKEN || '';
+
 app.use(express.static(__dirname));
-app.get('/api/health', (_, res) => res.json({ ok: true, mode: 'huggingface-space' }));
+app.get('/api/health', (_, res) => res.json({ ok: true, mode: 'bark-space', hf: !!HF_TOKEN }));
 
 app.post('/api/generate', async (req, res) => {
   const { prompt, genre = 'Поп' } = req.body || {};
   if (!prompt) return res.status(400).json({ error: 'prompt required' });
 
   try {
-    const result = await generateWithSpace(prompt, genre);
+    const result = await generateWithBark(prompt, genre);
     res.json(result);
   } catch (e) {
     console.error(e);
@@ -27,49 +29,48 @@ app.post('/api/generate', async (req, res) => {
   }
 });
 
-async function generateWithSpace(prompt, genre) {
-  // Правильный эндпоинт публичного Space facebook/MusicGen
-  const startRes = await fetch('https://facebook-musicgen.hf.space/gradio_api/call/predict_batched', {
+async function generateWithBark(prompt, genre) {
+  const text = `♪ ${genre} music: ${prompt} ♪`;
+
+  // 1. Отправляем запрос в Space (с токеном HF, если есть)
+  const headers = { 'Content-Type': 'application/json' };
+  if (HF_TOKEN) headers['Authorization'] = `Bearer ${HF_TOKEN}`;
+
+  const startRes = await fetch('https://suno-bark.hf.space/gradio_api/call/predict', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      data: [`${genre} music, ${prompt}`, null]
-    })
+    headers,
+    body: JSON.stringify({ data: [text] })
   });
 
   if (!startRes.ok) {
     const errText = await startRes.text();
-    throw new Error(`Space start error (${startRes.status}): ${errText}`);
+    throw new Error(`Bark start error (${startRes.status}): ${errText}`);
   }
 
   const startData = await startRes.json();
   const eventId = startData.event_id;
-  if (!eventId) throw new Error('Space не вернул event_id: ' + JSON.stringify(startData));
+  if (!eventId) throw new Error('Bark не вернул event_id');
 
-  // Ждём результата (поток SSE)
-  const resultRes = await fetch(`https://facebook-musicgen.hf.space/gradio_api/call/predict_batched/${eventId}`);
-  const text = await resultRes.text();
+  // 2. Ждём результата
+  const resultRes = await fetch(`https://suno-bark.hf.space/gradio_api/call/predict/${eventId}`);
+  const textResult = await resultRes.text();
 
-  const dataLine = text.split('\n').find(l => l.startsWith('data:'));
-  if (!dataLine) throw new Error('Space не вернул данные: ' + text.slice(0, 200));
-
-  const parsed = JSON.parse(dataLine.replace(/^data:\s*/, ''));
-
-  // Результат обычно содержит URL файла аудио
   let audioUrl = null;
-  if (Array.isArray(parsed)) {
-    for (const item of parsed) {
-      if (typeof item === 'string' && (item.startsWith('http') || item.includes('.wav'))) {
-        audioUrl = item;
-        break;
-      }
-      if (item && item.url) { audioUrl = item.url; break; }
+  for (const line of textResult.split('\n')) {
+    if (line.startsWith('data:')) {
+      try {
+        const parsed = JSON.parse(line.replace(/^data:\s*/, ''));
+        if (Array.isArray(parsed)) {
+          for (const item of parsed) {
+            if (typeof item === 'string' && item.startsWith('http')) { audioUrl = item; break; }
+            if (item && item.url) { audioUrl = item.url; break; }
+          }
+        }
+      } catch (e) {}
     }
   }
 
-  if (!audioUrl) {
-    throw new Error('Space не вернул URL аудио: ' + JSON.stringify(parsed).slice(0, 300));
-  }
+  if (!audioUrl) throw new Error('Bark не вернул URL аудио');
 
   const audioRes = await fetch(audioUrl);
   const buf = Buffer.from(await audioRes.arrayBuffer());
