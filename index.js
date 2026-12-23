@@ -1,36 +1,7 @@
-import express from 'express';
-import cors from 'cors';
-import fetch from 'node-fetch';
-import path from 'path';
-import { fileURLToPath } from 'url';
-
-const __filename = fileURLToPath(import.meta.url);
-const __dirname = path.dirname(__filename);
-
-const app = express();
-app.use(cors());
-app.use(express.json({ limit: '10mb' }));
-
-app.use(express.static(__dirname));
-app.get('/api/health', (_, res) => res.json({ ok: true, mode: 'huggingface-space' }));
-
-app.post('/api/generate', async (req, res) => {
-  const { prompt, genre = 'Поп' } = req.body || {};
-  if (!prompt) return res.status(400).json({ error: 'prompt required' });
-
-  try {
-    const result = await generateWithSpace(prompt, genre);
-    res.json(result);
-  } catch (e) {
-    console.error(e);
-    res.status(500).json({ error: e.message });
-  }
-});
 
 async function generateWithSpace(prompt, genre) {
-  // Публичный Space Hugging Face: facebook/MusicGen (Gradio API)
-  // Шаг 1: отправляем предикт
-  const startRes = await fetch('https://facebook-musicgen.hf.space/gradio_api/call/predict', {
+  // Правильный эндпоинт публичного Space facebook/MusicGen
+  const startRes = await fetch('https://facebook-musicgen.hf.space/gradio_api/call/predict_batched', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
@@ -47,11 +18,10 @@ async function generateWithSpace(prompt, genre) {
   const eventId = startData.event_id;
   if (!eventId) throw new Error('Space не вернул event_id: ' + JSON.stringify(startData));
 
-  // Шаг 2: слушаем поток событий результата
-  const resultRes = await fetch(`https://facebook-musicgen.hf.space/gradio_api/call/predict/${eventId}`);
+  // Ждём результата (поток SSE)
+  const resultRes = await fetch(`https://facebook-musicgen.hf.space/gradio_api/call/predict_batched/${eventId}`);
   const text = await resultRes.text();
 
-  // Поток содержит строки вида: data: [...]
   const dataLine = text.split('\n').find(l => l.startsWith('data:'));
   if (!dataLine) throw new Error('Space не вернул данные: ' + text.slice(0, 200));
 
@@ -77,8 +47,3 @@ async function generateWithSpace(prompt, genre) {
   const buf = Buffer.from(await audioRes.arrayBuffer());
   return { audio: buf.toString('base64'), mime: 'audio/wav' };
 }
-
-app.listen(process.env.PORT || 3000, () => {
-  console.log('Backend on :' + (process.env.PORT || 3000));
-});
-
