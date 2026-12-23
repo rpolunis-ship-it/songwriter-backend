@@ -81,7 +81,7 @@ async function generateWithACE(prompt, genre) {
 
       const audioRes = await fetch(audioUrl);
       const buf = Buffer.from(await audioRes.arrayBuffer());
-      return { audio: buf.toString('base64'), mime: 'audio/mpeg' };
+      return { audio: buf.toString('base64'), mime: 'audio/mpeg' }; 
     }
 
     if (state === 'failed' || state === 'error') {
