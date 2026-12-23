@@ -55,7 +55,7 @@ async function generateWithACE(prompt, genre) {
     }
 
     if (state === 'failed' || state === 'error') {
-      throw new Error(`ACE failed: ${status.error || JSON.stringify(status).slice(0, 200)}`);
+      throw new Error(`ACE failed: ${status.error || JSON.stringify(status).slice(0, 200)}`); 
     }
   }
 
