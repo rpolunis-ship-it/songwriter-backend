@@ -1,3 +1,4 @@
+
 import express from 'express';
 import cors from 'cors';
 import fetch from 'node-fetch';
@@ -9,20 +10,20 @@ const __dirname = path.dirname(__filename);
 
 const app = express();
 app.use(cors());
-app.use(express.json({ limit: '5mb' }));
+app.use(express.json({ limit: '10mb' }));
 
-const REPLICATE_TOKEN = process.env.REPLICATE_API_TOKEN || '';
+const ACE_KEY = process.env.ACE_MUSIC_API_KEY || '';
 
 app.use(express.static(__dirname));
-app.get('/api/health', (_, res) => res.json({ ok: true, replicate: !!REPLICATE_TOKEN }));
+app.get('/api/health', (_, res) => res.json({ ok: true, ace: !!ACE_KEY }));
 
 app.post('/api/generate', async (req, res) => {
   const { prompt, genre = 'Поп' } = req.body || {};
   if (!prompt) return res.status(400).json({ error: 'prompt required' });
-  if (!REPLICATE_TOKEN) return res.status(500).json({ error: 'REPLICATE_API_TOKEN не задан' });
+  if (!ACE_KEY) return res.status(500).json({ error: 'ACE_MUSIC_API_KEY не задан' });
 
   try {
-    const result = await generateWithReplicate(prompt, genre);
+    const result = await generateWithACE(prompt, genre);
     res.json(result);
   } catch (e) {
     console.error(e);
@@ -30,49 +31,67 @@ app.post('/api/generate', async (req, res) => {
   }
 });
 
-async function generateWithReplicate(prompt, genre) {
-  const startRes = await fetch('https://api.replicate.com/v1/predictions', {
+async function generateWithACE(prompt, genre) {
+  // 1. Создаём задачу на генерацию музыки
+  const createRes = await fetch('https://api.acemusic.ai/v1/tasks', {
     method: 'POST',
     headers: {
-      'Authorization': `Token ${REPLICATE_TOKEN}`,
+      'Authorization': `Bearer ${ACE_KEY}`,
       'Content-Type': 'application/json'
     },
     body: JSON.stringify({
-      version: "meta/musicgen:671ac645ce5e552cc63a54a2bbff63fcf798043055d2dac5fc9e36a837eedcfb",
-      input: {
+      capability: 'song_generate',
+      params: {
         prompt: `${genre} music, ${prompt}`,
-        duration: 12
+        duration: 30
       }
     })
   });
 
-  if (!startRes.ok) {
-    const errText = await startRes.text();
-    throw new Error(`Replicate start error (${startRes.status}): ${errText}`);
+  if (!createRes.ok) {
+    const errText = await createRes.text();
+    throw new Error(`ACE create error (${createRes.status}): ${errText}`);
   }
 
-  const prediction = await startRes.json();
-  const pollUrl = prediction.urls?.get;
-  if (!pollUrl) throw new Error('Replicate не вернул URL для отслеживания');
+  const task = await createRes.json();
+  const taskId = task.id || task.task_id || (task.data && task.data.id);
+  if (!taskId) {
+    throw new Error('ACE не вернул task_id: ' + JSON.stringify(task).slice(0, 200));
+  }
 
+  // 2. Ждём завершения задачи (до 120 секунд)
   for (let i = 0; i < 60; i++) {
     await new Promise(r => setTimeout(r, 2000));
-    const pollRes = await fetch(pollUrl, {
-      headers: { 'Authorization': `Token ${REPLICATE_TOKEN}` }
+
+    const pollRes = await fetch(`https://api.acemusic.ai/v1/tasks/${taskId}`, {
+      headers: { 'Authorization': `Bearer ${ACE_KEY}` }
     });
     const status = await pollRes.json();
 
-    if (status.status === 'succeeded') {
-      const audioUrl = Array.isArray(status.output) ? status.output[0] : status.output;
+    const state = status.status || (status.data && status.data.status);
+
+    if (state === 'succeeded' || state === 'completed') {
+      // Ищем ссылку на аудио в ответе
+      const audioUrl = status.audio_url ||
+        (status.data && status.data.audio_url) ||
+        (status.result && status.result.audio_url) ||
+        (status.data && status.data.result && status.data.result.audio_url);
+
+      if (!audioUrl) {
+        throw new Error('ACE: нет ссылки на аудио: ' + JSON.stringify(status).slice(0, 300));
+      }
+
       const audioRes = await fetch(audioUrl);
       const buf = Buffer.from(await audioRes.arrayBuffer());
-      return { audio: buf.toString('base64'), mime: 'audio/wav' };
+      return { audio: buf.toString('base64'), mime: 'audio/mpeg' };
     }
-    if (status.status === 'failed') {
-      throw new Error(`Replicate failed: ${status.error}`);
+
+    if (state === 'failed' || state === 'error') {
+      throw new Error(`ACE failed: ${status.error || JSON.stringify(status).slice(0, 200)}`);
     }
   }
-  throw new Error('Replicate: превышено время ожидания');
+
+  throw new Error('ACE: превышено время ожидания');
 }
 
 app.listen(process.env.PORT || 3000, () => {
