@@ -11,17 +11,18 @@ const app = express();
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 
-const HF_TOKEN = process.env.HF_TOKEN || '';
+const TUNOVA_KEY = process.env.TUNOVA_API_KEY || '';
 
 app.use(express.static(__dirname));
-app.get('/api/health', (_, res) => res.json({ ok: true, mode: 'bark-space', hf: !!HF_TOKEN }));
+app.get('/api/health', (_, res) => res.json({ ok: true, tunova: !!TUNOVA_KEY }));
 
 app.post('/api/generate', async (req, res) => {
   const { prompt, genre = 'Поп' } = req.body || {};
   if (!prompt) return res.status(400).json({ error: 'prompt required' });
+  if (!TUNOVA_KEY) return res.status(500).json({ error: 'TUNOVA_API_KEY не задан' });
 
   try {
-    const result = await generateWithBark(prompt, genre);
+    const result = await generateWithTunova(prompt, genre);
     res.json(result);
   } catch (e) {
     console.error(e);
@@ -29,49 +30,52 @@ app.post('/api/generate', async (req, res) => {
   }
 });
 
-async function generateWithBark(prompt, genre) {
-  const text = `♪ ${genre} music: ${prompt} ♪`;
-  const headers = { 'Content-Type': 'application/json' };
-  if (HF_TOKEN) headers['Authorization'] = `Bearer ${HF_TOKEN}`;
-
-  const startRes = await fetch('https://suno-bark.hf.space/gradio_api/call/predict', {
+async function generateWithTunova(prompt, genre) {
+  // 1. Создаём задачу
+  const startRes = await fetch('https://api.tunova.ai/api/generate', {
     method: 'POST',
-    headers,
-    body: JSON.stringify({ data: [text] })
+    headers: {
+      'X-API-Key': TUNOVA_KEY,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      prompt: `${genre} music, ${prompt}`,
+      make_instrumental: false
+    })
   });
 
   if (!startRes.ok) {
     const errText = await startRes.text();
-    throw new Error(`Bark start error (${startRes.status}): ${errText}`);
+    throw new Error(`Tunova start error (${startRes.status}): ${errText}`);
   }
 
   const startData = await startRes.json();
-  const eventId = startData.event_id;
-  if (!eventId) throw new Error('Bark не вернул event_id');
+  const jobId = startData.job_id;
+  if (!jobId) throw new Error('Tunova не вернул job_id: ' + JSON.stringify(startData).slice(0, 200));
 
-  const resultRes = await fetch(`https://suno-bark.hf.space/gradio_api/call/predict/${eventId}`);
-  const textResult = await resultRes.text();
+  // 2. Ждём завершения (до 3 минут)
+  for (let i = 0; i < 90; i++) {
+    await new Promise(r => setTimeout(r, 3000));
 
-  let audioUrl = null;
-  for (const line of textResult.split('\n')) {
-    if (line.startsWith('data:')) {
-      try {
-        const parsed = JSON.parse(line.replace(/^data:\s*/, ''));
-        if (Array.isArray(parsed)) {
-          for (const item of parsed) {
-            if (typeof item === 'string' && item.startsWith('http')) { audioUrl = item; break; }
-            if (item && item.url) { audioUrl = item.url; break; }
-          }
-        }
-      } catch (e) {}
+    const pollRes = await fetch(`https://api.tunova.ai/api/jobs/${jobId}`, {
+      headers: { 'X-API-Key': TUNOVA_KEY }
+    });
+    const status = await pollRes.json();
+
+    if (status.status === 'complete') {
+      const audioUrl = status.clips && status.clips[0] && status.clips[0].audio_url;
+      if (!audioUrl) throw new Error('Tunova: нет audio_url в clips');
+      const audioRes = await fetch(audioUrl);
+      const buf = Buffer.from(await audioRes.arrayBuffer());
+      return { audio: buf.toString('base64'), mime: 'audio/mpeg' };
+    }
+
+    if (status.status === 'failed' || status.status === 'error') {
+      throw new Error(`Tunova failed: ${status.error || JSON.stringify(status).slice(0, 200)}`);
     }
   }
 
-  if (!audioUrl) throw new Error('Bark не вернул URL аудио');
-
-  const audioRes = await fetch(audioUrl);
-  const buf = Buffer.from(await audioRes.arrayBuffer());
-  return { audio: buf.toString('base64'), mime: 'audio/wav' };
+  throw new Error('Tunova: превышено время ожидания');
 }
 
 app.listen(process.env.PORT || 3000, () => {
