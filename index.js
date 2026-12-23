@@ -11,19 +11,18 @@ const app = express();
 app.use(cors());
 app.use(express.json({ limit: '5mb' }));
 
-const HF_TOKEN = process.env.HF_TOKEN || '';
+const REPLICATE_TOKEN = process.env.REPLICATE_API_TOKEN || '';
 
 app.use(express.static(__dirname));
-
-app.get('/api/health', (_, res) => res.json({ ok: true, hf: !!HF_TOKEN }));
+app.get('/api/health', (_, res) => res.json({ ok: true, replicate: !!REPLICATE_TOKEN }));
 
 app.post('/api/generate', async (req, res) => {
   const { prompt, genre = 'Поп' } = req.body || {};
   if (!prompt) return res.status(400).json({ error: 'prompt required' });
-  if (!HF_TOKEN) return res.status(500).json({ error: 'HF_TOKEN не задан' });
+  if (!REPLICATE_TOKEN) return res.status(500).json({ error: 'REPLICATE_API_TOKEN не задан' });
 
   try {
-    const result = await generateWithRetry(prompt, genre);
+    const result = await generateWithReplicate(prompt, genre);
     res.json(result);
   } catch (e) {
     console.error(e);
@@ -31,51 +30,48 @@ app.post('/api/generate', async (req, res) => {
   }
 });
 
-async function generateWithRetry(prompt, genre, maxAttempts = 4) {
-  let lastError;
-  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
-    try {
-      // НОВЫЙ АДРЕС HUGGING FACE
-      const r = await fetch(
-        'https://router.huggingface.co/hf-inference/models/facebook/musicgen-small',
-        {
-          method: 'POST',
-          headers: {
-            Authorization: `Bearer ${HF_TOKEN}`,
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            inputs: `${genre} music, ${prompt}`,
-            options: { wait_for_model: true },
-          }),
-          timeout: 180000
-        }
-      );
-
-      if (r.status === 503) {
-        const waitTime = (attempt * 10) * 1000;
-        console.log(`Модель загружается (попытка ${attempt}), ждем ${waitTime / 1000} сек...`);
-        await new Promise(resolve => setTimeout(resolve, waitTime));
-        continue;
+async function generateWithReplicate(prompt, genre) {
+  const startRes = await fetch('https://api.replicate.com/v1/models/meta/musicgen/predictions', {
+    method: 'POST',
+    headers: {
+      'Authorization': `Token ${REPLICATE_TOKEN}`,
+      'Content-Type': 'application/json'
+    },
+    body: JSON.stringify({
+      input: {
+        prompt: `${genre} music, ${prompt}`,
+        duration: 12
       }
+    })
+  });
 
-      if (!r.ok) {
-        const errText = await r.text();
-        throw new Error(`HF error ${r.status}: ${errText}`);
-      }
+  if (!startRes.ok) {
+    const errText = await startRes.text();
+    throw new Error(`Replicate start error (${startRes.status}): ${errText}`);
+  }
 
-      const buf = Buffer.from(await r.arrayBuffer());
+  const prediction = await startRes.json();
+  const pollUrl = prediction.urls?.get;
+  if (!pollUrl) throw new Error('Replicate не вернул URL для отслеживания');
+
+  for (let i = 0; i < 60; i++) {
+    await new Promise(r => setTimeout(r, 2000));
+    const pollRes = await fetch(pollUrl, {
+      headers: { 'Authorization': `Token ${REPLICATE_TOKEN}` }
+    });
+    const status = await pollRes.json();
+
+    if (status.status === 'succeeded') {
+      const audioUrl = Array.isArray(status.output) ? status.output[0] : status.output;
+      const audioRes = await fetch(audioUrl);
+      const buf = Buffer.from(await audioRes.arrayBuffer());
       return { audio: buf.toString('base64'), mime: 'audio/wav' };
-
-    } catch (e) {
-      lastError = e;
-      console.log(`Попытка ${attempt} не удалась: ${e.message}`);
-      if (attempt < maxAttempts) {
-        await new Promise(resolve => setTimeout(resolve, 5000));
-      }
+    }
+    if (status.status === 'failed') {
+      throw new Error(`Replicate failed: ${status.error}`);
     }
   }
-  throw new Error(`Не удалось сгенерировать после ${maxAttempts} попыток. Последняя ошибка: ${lastError.message}`);
+  throw new Error('Replicate: превышено время ожидания');
 }
 
 app.listen(process.env.PORT || 3000, () => {
