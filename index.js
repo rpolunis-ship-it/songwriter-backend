@@ -11,18 +11,15 @@ const app = express();
 app.use(cors());
 app.use(express.json({ limit: '10mb' }));
 
-const ACE_KEY = process.env.ACE_MUSIC_API_KEY || '';
-
 app.use(express.static(__dirname));
-app.get('/api/health', (_, res) => res.json({ ok: true, ace: !!ACE_KEY }));
+app.get('/api/health', (_, res) => res.json({ ok: true, mode: 'huggingface-space' }));
 
 app.post('/api/generate', async (req, res) => {
   const { prompt, genre = 'Поп' } = req.body || {};
   if (!prompt) return res.status(400).json({ error: 'prompt required' });
-  if (!ACE_KEY) return res.status(500).json({ error: 'ACE_MUSIC_API_KEY не задан' });
 
   try {
-    const result = await generateWithACE(prompt, genre);
+    const result = await generateWithSpace(prompt, genre);
     res.json(result);
   } catch (e) {
     console.error(e);
@@ -30,66 +27,55 @@ app.post('/api/generate', async (req, res) => {
   }
 });
 
-async function generateWithACE(prompt, genre) {
-  // 1. Создаём задачу
-  const createRes = await fetch('https://api.acemusic.ai/v1/tasks', {
+async function generateWithSpace(prompt, genre) {
+  // Публичный Space Hugging Face: facebook/MusicGen (Gradio API)
+  // Шаг 1: отправляем предикт
+  const startRes = await fetch('https://facebook-musicgen.hf.space/gradio_api/call/predict', {
     method: 'POST',
-    headers: {
-      'Authorization': `Bearer ${ACE_KEY}`,
-      'Content-Type': 'application/json'
-    },
+    headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      capability: 'song_generate',
-      params: {
-        model: 'acemusic1.1-preview',
-        caption: `${genre} music, ${prompt}`,
-        duration_sec: 30
-      }
+      data: [`${genre} music, ${prompt}`]
     })
   });
 
-  if (!createRes.ok) {
-    const errText = await createRes.text();
-    throw new Error(`ACE create error (${createRes.status}): ${errText}`);
+  if (!startRes.ok) {
+    const errText = await startRes.text();
+    throw new Error(`Space start error (${startRes.status}): ${errText}`);
   }
 
-  const task = await createRes.json();
-  const taskId = task.id || task.task_id || (task.data && task.data.id);
-  if (!taskId) {
-    throw new Error('ACE не вернул task_id: ' + JSON.stringify(task).slice(0, 200));
-  }
+  const startData = await startRes.json();
+  const eventId = startData.event_id;
+  if (!eventId) throw new Error('Space не вернул event_id: ' + JSON.stringify(startData));
 
-  // 2. Ждём результата (до 120 секунд)
-  for (let i = 0; i < 60; i++) {
-    await new Promise(r => setTimeout(r, 2000));
+  // Шаг 2: слушаем поток событий результата
+  const resultRes = await fetch(`https://facebook-musicgen.hf.space/gradio_api/call/predict/${eventId}`);
+  const text = await resultRes.text();
 
-    const pollRes = await fetch(`https://api.acemusic.ai/v1/tasks/${taskId}`, {
-      headers: { 'Authorization': `Bearer ${ACE_KEY}` }
-    });
-    const status = await pollRes.json();
-    const state = status.status || (status.data && status.data.status);
+  // Поток содержит строки вида: data: [...]
+  const dataLine = text.split('\n').find(l => l.startsWith('data:'));
+  if (!dataLine) throw new Error('Space не вернул данные: ' + text.slice(0, 200));
 
-    if (state === 'succeeded' || state === 'completed') {
-      const audioUrl =
-        status.audio_url ||
-        (status.data && status.data.audio_url) ||
-        (status.result && status.result.audio_url);
+  const parsed = JSON.parse(dataLine.replace(/^data:\s*/, ''));
 
-      if (!audioUrl) {
-        throw new Error('ACE: нет ссылки на аудио: ' + JSON.stringify(status).slice(0, 300));
+  // Результат обычно содержит URL файла аудио
+  let audioUrl = null;
+  if (Array.isArray(parsed)) {
+    for (const item of parsed) {
+      if (typeof item === 'string' && (item.startsWith('http') || item.includes('.wav'))) {
+        audioUrl = item;
+        break;
       }
-
-      const audioRes = await fetch(audioUrl);
-      const buf = Buffer.from(await audioRes.arrayBuffer());
-      return { audio: buf.toString('base64'), mime: 'audio/mpeg' }; 
-    }
-
-    if (state === 'failed' || state === 'error') {
-      throw new Error(`ACE failed: ${status.error || JSON.stringify(status).slice(0, 200)}`);
+      if (item && item.url) { audioUrl = item.url; break; }
     }
   }
 
-  throw new Error('ACE: превышено время ожидания');
+  if (!audioUrl) {
+    throw new Error('Space не вернул URL аудио: ' + JSON.stringify(parsed).slice(0, 300));
+  }
+
+  const audioRes = await fetch(audioUrl);
+  const buf = Buffer.from(await audioRes.arrayBuffer());
+  return { audio: buf.toString('base64'), mime: 'audio/wav' };
 }
 
 app.listen(process.env.PORT || 3000, () => {
