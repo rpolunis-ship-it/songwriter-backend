@@ -6,12 +6,12 @@
 <meta name="theme-color" content="#0b1020">
 <title>Нота 2.0 — AI-студия</title>
 <style>
-:root{--bg:#0b1020;--card:#151d33;--text:#e8eefc;--muted:#8b9ac4;--accent:#5eead4;--accent2:#818cf8;--danger:#f87171;--ok:#34d399}
+:root{--bg:#0b1020;--card:#151d33;--text:#e8eefc;--muted:#8b9ac4;--accent:#5eead4;--accent2:#818cf8}
 *{box-sizing:border-box;margin:0;padding:0;-webkit-tap-highlight-color:transparent;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
 body{background:#050814;display:flex;justify-content:center;min-height:100vh}
 .app{width:100%;max-width:430px;background:var(--bg);min-height:100vh;padding-bottom:86px;position:relative;overflow-x:hidden}
 .hdr{display:flex;align-items:center;gap:10px;padding:14px 16px}
-.logo{font-weight:900;font-size:22px;letter-spacing:-.5px;background:linear-gradient(90deg,var(--accent),var(--accent2));-webkit-background-clip:text;background-clip:text;color:transparent;flex:1}
+.logo{font-weight:900;font-size:22px;background:linear-gradient(90deg,var(--accent),var(--accent2));-webkit-background-clip:text;background-clip:text;color:transparent;flex:1}
 .bal{display:flex;align-items:center;gap:4px;color:var(--accent);font-weight:800;font-size:15px}
 .ib{width:34px;height:34px;border-radius:50%;border:none;background:var(--card);color:var(--text);font-size:15px;display:flex;align-items:center;justify-content:center}
 .scr{display:none}.scr.on{display:block}
@@ -19,7 +19,7 @@ body{background:#050814;display:flex;justify-content:center;min-height:100vh}
 .title{font-size:20px;font-weight:900;margin:4px 4px 2px;color:var(--text)}
 .hint{color:var(--muted);font-size:13px;margin:0 4px 12px}
 .card{background:var(--card);border-radius:22px;padding:16px;margin:0 12px 14px;color:var(--text)}
-.sbox{background:var(--card);border-radius:22px;padding:16px}
+.sbox{background:var(--card);border-radius:22px;padding:16px;color:var(--text)}
 .sbox textarea{width:100%;height:80px;border:1px solid #26304d;border-radius:14px;padding:12px;font-size:14px;resize:none;outline:none;background:#0f1628;color:var(--text)}
 .chips{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
 .chip{padding:7px 13px;border-radius:20px;background:#0f1628;border:1px solid #26304d;font-size:13px;color:var(--muted)}
@@ -47,16 +47,18 @@ body{background:#050814;display:flex;justify-content:center;min-height:100vh}
 .vid-item{border-radius:16px;overflow:hidden;background:#0f1628;margin-bottom:12px;position:relative}
 .vid-item img{width:100%;display:block}
 .vid-item .play{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:40px;color:rgba(255,255,255,.8)}
+.backbtn{background:none;border:none;color:var(--accent);font-size:16px;font-weight:800}
 </style>
 </head>
 <body>
 <div class="app">
   <div class="hdr">
+    <button class="backbtn" onclick="go('home')">← Назад</button>
     <div class="logo">Нота 2.0</div>
     <div class="bal">◆ <span id="bal">5</span></div>
-    <button class="ib" onclick="toast('Скоро')">🔔</button>
   </div>
 
+  <!-- ГЛАВНАЯ -->
   <section class="scr on" id="s-home">
     <div class="pad">
       <h2 class="title">Привет!</h2>
@@ -68,6 +70,7 @@ body{background:#050814;display:flex;justify-content:center;min-height:100vh}
     </div>
   </section>
 
+  <!-- AI-СТУДИЯ -->
   <section class="scr" id="s-ai">
     <div class="pad">
       <h2 class="title">AI-студия</h2>
@@ -79,10 +82,16 @@ body{background:#050814;display:flex;justify-content:center;min-height:100vh}
       <div class="tab" data-mode="video" onclick="setMode('video')">🎬 Видео</div>
     </div>
 
+    <!-- ПЕСНЯ -->
     <div id="mode-song">
       <div class="pad">
         <div class="sbox">
           <textarea id="songPrompt" placeholder="Опиши идею песни..."></textarea>
+          <div class="label">Режим</div>
+          <div class="chips">
+            <div class="chip act" id="modeText" onclick="setSongMode('text')">Текст</div>
+            <div class="chip" id="modeInst" onclick="setSongMode('instrumental')">Без слов</div>
+          </div>
           <div class="label">Голос</div>
           <div class="chips" id="voiceChips"></div>
           <div class="label">Тембр</div>
@@ -91,12 +100,15 @@ body{background:#050814;display:flex;justify-content:center;min-height:100vh}
           <div class="chips" id="genreChips"></div>
           <div class="label">Инструменты</div>
           <div class="chips" id="instChips"></div>
+          <div class="label">Свой текст (опционально)</div>
+          <textarea id="lyricsBox" placeholder="Вставь свои стихи сюда..." style="height:60px"></textarea>
           <button class="gbtn" id="songBtn" onclick="genSong()">Создать трек — 1 ◆</button>
           <div class="note">Генерация 1–3 минуты</div>
         </div>
       </div>
     </div>
 
+    <!-- ФОТО -->
     <div id="mode-photo" style="display:none">
       <div class="pad">
         <div class="sbox">
@@ -109,6 +121,7 @@ body{background:#050814;display:flex;justify-content:center;min-height:100vh}
       </div>
     </div>
 
+    <!-- ВИДЕО -->
     <div id="mode-video" style="display:none">
       <div class="pad">
         <div class="sbox">
@@ -122,6 +135,7 @@ body{background:#050814;display:flex;justify-content:center;min-height:100vh}
     </div>
   </section>
 
+  <!-- ТРЕКИ -->
   <section class="scr" id="s-songs">
     <div class="pad">
       <h2 class="title">Мои треки</h2>
@@ -152,7 +166,7 @@ function rBal(){document.getElementById('bal').textContent=st.bal}
 function go(n){document.querySelectorAll('.scr').forEach(s=>s.classList.remove('on'));document.getElementById('s-'+n).classList.add('on');document.querySelectorAll('.ni').forEach(x=>x.classList.toggle('act',x.dataset.s===n));window.scrollTo({top:0,behavior:'smooth'})}
 document.querySelectorAll('.ni').forEach(n=>n.onclick=()=>go(n.dataset.s));
 
-let voice='Женский', timbre='Мягкий', genre='Поп', insts=['Пианино'];
+let voice='Женский', timbre='Мягкий', genre='Поп', insts=['Пианино'], songMode='text';
 function rChips(){
   document.getElementById('voiceChips').innerHTML=VOICES.map(v=>`<div class="chip ${v===voice?'act':''}" onclick="setVoice('${v}')">${v}</div>`).join('');
   document.getElementById('timbreChips').innerHTML=TIMBRES.map(t=>`<div class="chip ${t===timbre?'act':''}" onclick="setTimbre('${t}')">${t}</div>`).join('');
@@ -163,6 +177,7 @@ function setVoice(v){voice=v;rChips()}
 function setTimbre(t){timbre=t;rChips()}
 function setGenre(g){genre=g;rChips()}
 function toggleInst(i){if(insts.includes(i))insts=insts.filter(x=>x!==i);else insts.push(i);rChips()}
+function setSongMode(m){songMode=m;document.getElementById('modeText').classList.toggle('act',m==='text');document.getElementById('modeInst').classList.toggle('act',m==='instrumental')}
 
 let mode='song';
 function setMode(m){
@@ -188,18 +203,19 @@ let tt=null;function toast(m){const e=document.getElementById('toast');e.textCon
 
 async function genSong(){
   const prompt=document.getElementById('songPrompt').value.trim();
-  if(!prompt){toast('Опиши идею ✍️');return}
+  const lyrics=document.getElementById('lyricsBox').value.trim();
+  if(!prompt && songMode==='text'){toast('Опиши идею ✍️');return}
   if(st.bal<1){toast('Не хватает ◆');return}
   const b=document.getElementById('songBtn');b.disabled=true;b.textContent='Генерирую... ⏳';
   st.bal--;save();rBal();
   try{
-    const r=await fetch('/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt,genre,voice,timbre,instruments:insts})});
+    const r=await fetch('/api/generate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({prompt,genre,voice,timbre,instruments:insts,instrumental:songMode==='instrumental',lyrics})});
     const d=await r.json();
     if(!r.ok||!d.audio)throw new Error(d.error||'Ошибка сервера');
     const url=b64Url(d.audio,d.mime);
     const w=prompt.split(/\s+/).slice(0,4).join(' ');
     const title=w.charAt(0).toUpperCase()+w.slice(1);
-    st.tracks.unshift({title,artist:`Нота · ${genre} · ${voice}`,url});
+    st.tracks.unshift({title,artist:`Нота · ${genre} · ${songMode==='instrumental'?'без слов':voice}`,url});
     save();rSongs();go('songs');toast('Трек создан ✨');
     setTimeout(()=>{const a=new Audio(url);a.play().catch(()=>toast('Нажми ▶ ещё раз'))},300);
   }catch(e){
