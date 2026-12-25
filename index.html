@@ -92,16 +92,24 @@ body{background:#050814;display:flex;justify-content:center;min-height:100vh}
             <div class="chip act" id="modeText" onclick="setSongMode('text')">Текст</div>
             <div class="chip" id="modeInst" onclick="setSongMode('instrumental')">Без слов</div>
           </div>
-          <div class="label">Голос</div>
-          <div class="chips" id="voiceChips"></div>
-          <div class="label">Тембр</div>
-          <div class="chips" id="timbreChips"></div>
+
+          <div id="voiceTimbreBlock">
+            <div class="label">Голос</div>
+            <div class="chips" id="voiceChips"></div>
+            <div class="label">Тембр</div>
+            <div class="chips" id="timbreChips"></div>
+          </div>
+
           <div class="label">Жанр</div>
           <div class="chips" id="genreChips"></div>
           <div class="label">Инструменты</div>
           <div class="chips" id="instChips"></div>
-          <div class="label">Свой текст (опционально)</div>
-          <textarea id="lyricsBox" placeholder="Вставь свои стихи сюда..." style="height:60px"></textarea>
+
+          <div id="lyricsBlock">
+            <div class="label">Свой текст (опционально)</div>
+            <textarea id="lyricsBox" placeholder="Вставь свои стихи сюда..." style="height:60px"></textarea>
+          </div>
+
           <button class="gbtn" id="songBtn" onclick="genSong()">Создать трек — 1 ◆</button>
           <div class="note">Генерация 1–3 минуты</div>
         </div>
@@ -177,7 +185,15 @@ function setVoice(v){voice=v;rChips()}
 function setTimbre(t){timbre=t;rChips()}
 function setGenre(g){genre=g;rChips()}
 function toggleInst(i){if(insts.includes(i))insts=insts.filter(x=>x!==i);else insts.push(i);rChips()}
-function setSongMode(m){songMode=m;document.getElementById('modeText').classList.toggle('act',m==='text');document.getElementById('modeInst').classList.toggle('act',m==='instrumental')}
+
+function setSongMode(m){
+  songMode=m;
+  document.getElementById('modeText').classList.toggle('act',m==='text');
+  document.getElementById('modeInst').classList.toggle('act',m==='instrumental');
+  const hide = m === 'instrumental';
+  document.getElementById('voiceTimbreBlock').style.display = hide ? 'none' : 'block';
+  document.getElementById('lyricsBlock').style.display = hide ? 'none' : 'block';
+}
 
 let mode='song';
 function setMode(m){
@@ -229,7 +245,8 @@ async function genPhoto(){
   if(!prompt){toast('Опиши изображение ✍️');return}
   const b=document.getElementById('photoBtn');b.disabled=true;b.textContent='Создаю... ⏳';
   try{
-    const url=`https://image.pollinations.ai/prompt/${encodeURIComponent(prompt)}?width=512&height=512&nologo=true`;
+    const seed = Date.now();
+    const url=`https://image.pollinations.ai/prompt/${encodeURIComponent(prompt + ', high quality, detailed')}?width=512&height=512&nologo=true&seed=${seed}`;
     await new Promise((res,rej)=>{const img=new Image();img.onload=res;img.onerror=rej;img.src=url});
     st.photos.unshift({prompt,url});
     save();rPhotos();toast('Фото готово ✨');
